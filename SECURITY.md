@@ -1,6 +1,6 @@
 # Security policy
 
-Use [GitHub private vulnerability reporting](https://github.com/lazyaix/lazyx/security/advisories/new)
+Use [GitHub private vulnerability reporting](https://github.com/lazyxer/lazyx/security/advisories/new)
 to report a suspected vulnerability. Include the affected commit, reproduction
 steps, expected impact, and a minimal example with sensitive data removed.
 
