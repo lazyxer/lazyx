@@ -9,3 +9,6 @@
 .env.*
 !.env.example
 .DS_Store
+
+# Local policy tests
+__pycache__/
