@@ -30,6 +30,7 @@ class HookTests(unittest.TestCase):
         for script in (ROOT / "scripts").glob("*.py"):
             shutil.copy2(script, scripts)
         shutil.copy2(ROOT / ".gitignore", self.repo)
+        shutil.copy2(ROOT / "rust-toolchain.toml", self.repo)
 
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Hook Test")
@@ -39,7 +40,7 @@ class HookTests(unittest.TestCase):
         (self.repo / "Cargo.toml").write_text(
             '[package]\nname = "example"\nversion = "0.1.0"\nedition = "2024"\n'
         )
-        self.git("add", "scripts", ".gitignore", "Cargo.toml")
+        self.git("add", "scripts", ".gitignore", "Cargo.toml", "rust-toolchain.toml")
         self.git("commit", "-m", "chore: initialize project")
         self.git("push", "origin", "main")
         self.git("switch", "-c", "feat/help")
@@ -174,6 +175,25 @@ class HookTests(unittest.TestCase):
         self.git("tag", "-a", "unsafe", "-m", "-----BEGIN " + "PRIVATE KEY-----")
         result = self.git("push", "origin", "refs/tags/unsafe", reject=True)
         self.assertIn("Possible credential in tag annotation", result.stderr)
+
+    def test_checkout_pins_a_stable_rust_release(self):
+        active = self.command("rustup", "show", "active-toolchain").stdout.split()[0]
+        release = self.command("rustc", "--version").stdout.split()[1]
+        self.assertRegex(release, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        self.assertTrue(active.startswith(release + "-"), active)
+
+    def test_release_checks_use_the_checkout_toolchain(self):
+        # Cargo must not follow a toolchain override above the temporary manifests.
+        scratch = self.repo.parent / "scratch"
+        scratch.mkdir()
+        (scratch / "rust-toolchain.toml").write_text("[toolchain]\nchannel = []\n")
+        self.env["TMPDIR"] = str(scratch)
+        self.env.pop("RUSTUP_TOOLCHAIN", None)
+        ref = "refs/tags/v0.1.0"
+        self.git("tag", "-a", "v0.1.0", "-m", "Release")
+        self.git("push", "origin", ref)
+        oid = self.git("rev-parse", ref).stdout.strip()
+        self.ci({"ref": ref, "before": "0" * len(oid), "after": oid, "deleted": False})
 
     def test_empty_workspace_passes_ci_but_cannot_be_released(self):
         base = self.git("rev-parse", "HEAD").stdout.strip()

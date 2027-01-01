@@ -2,15 +2,19 @@
 
 ## Set up your clone
 
-Use current stable Rust and Python 3.9 or newer. Read the
-[Rust project conventions](docs/rust.md) for versioning and source layout.
-Run these commands from the repository root to refresh the toolchain
-and enable Git hooks for this clone.
+Use [rustup](https://rustup.rs/) and Python 3.9 or newer. Run these
+commands from the repository root to install the pinned Rust toolchain
+with rustfmt and Clippy and enable Git hooks for this clone.
 
 ```sh
-rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+rustup toolchain install --no-self-update
 python3 scripts/install_hooks.py
 ```
+
+Rerun the rustup command when [rust-toolchain.toml](rust-toolchain.toml)
+changes. Check `rustup show active-toolchain` if your version differs from
+CI. A local directory override or `RUSTUP_TOOLCHAIN` can take precedence.
+See the [Rust project conventions](docs/rust.md) for upgrades and layout.
 
 Review the scripts before installing. The installer copies them into the
 clone's Git hooks directory. Run it again after reviewing a policy update.

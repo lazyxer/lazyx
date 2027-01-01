@@ -132,9 +132,11 @@ def package_version(commit):
             with workspace.open("a", encoding="utf-8") as file:
                 file.write('\n[package]\nname = "version-check"\nversion.workspace = true\n')
 
+        # Keep rustup in the checkout so it selects the repository's toolchain.
         result = subprocess.run(
-            ["cargo", "metadata", "--format-version", "1", "--no-deps", "--frozen"],
-            cwd=root, capture_output=True,
+            ["cargo", "metadata", "--manifest-path", workspace,
+             "--format-version", "1", "--no-deps", "--frozen"],
+            capture_output=True,
         )
         if result.returncode:
             sys.exit("Cannot resolve Cargo.toml manifests for this commit.")

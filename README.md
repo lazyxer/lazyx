@@ -5,9 +5,11 @@ there is a feature to implement. There is no executable or release yet.
 
 ## Inspect the workspace
 
-Use the latest stable Rust toolchain. The project uses Rust 2024.
+Use [rustup](https://rustup.rs/) to install the stable release pinned in
+[rust-toolchain.toml](rust-toolchain.toml). The project uses Rust 2024.
 
 ```sh
+rustup toolchain install --no-self-update
 cargo metadata --locked --no-deps --format-version 1
 ```
 

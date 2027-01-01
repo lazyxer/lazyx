@@ -62,8 +62,9 @@ an older version independently becomes necessary.
    compatibility notes and verification in a normal PR.
 2. After squash, fetch `origin` and record the exact commit whose two
    `main` checks passed. Verify it includes the release tag workflow. In a
-   clean checkout of that SHA, run the project checks. For binaries,
-   run `cargo build --release --locked -p <package>` and smoke-test the
+   clean checkout of that SHA, [install the pinned toolchain](../CONTRIBUTING.md#set-up-your-clone)
+   and run the project checks. For binaries, run
+   `cargo build --release --locked -p <package>` and smoke-test the
    executable on each intended target. For a crate, inspect
    `cargo package --list --locked -p <package>` and run
    `cargo publish --dry-run --locked -p <package>` before tagging.
@@ -74,10 +75,10 @@ an older version independently becomes necessary.
    `git push origin refs/tags/v0.1.0`.
 4. Wait for the read-only `release-tag` job. It checks the annotation,
    reachability from `main` and the tagged root and member versions.
-   The check reads all member manifests from Git, including any outside
-   the default build. The local hook checks before a push using the
-   remote-tracking branch. CI runs after the push. Neither step publishes
-   a binary or crate.
+   CI uses the toolchain pinned on `main` to inspect the tagged manifests
+   as data, including members outside the default build. The local hook
+   checks against the remote-tracking branch before the push. CI runs
+   after the push. Neither step publishes a binary or crate.
 5. With explicit release approval, attach the tested binaries and checksums
    to a GitHub release for that tag or publish the inspected crate from the
    same clean commit. Verify the published version and artifacts. If a
