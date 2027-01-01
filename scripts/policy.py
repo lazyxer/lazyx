@@ -140,7 +140,8 @@ def require_new_tag(before, deleted):
 
 def check_push(remote):
     for line in sys.stdin:
-        _, head, target, base = line.split()
+        # Git separates fields with ASCII spaces. Other whitespace can occur in refs.
+        _, head, target, base = line.rstrip("\n").split(" ")
         if re.search(SECRET, target):
             sys.exit("Possible credential in remote ref name.")
         if target == "refs/heads/main":

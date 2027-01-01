@@ -156,6 +156,11 @@ class HookTests(unittest.TestCase):
                 self.git("push", "origin", f"HEAD:refs/heads/{branch}", reject=True)
         self.git("push", "origin", "HEAD:refs/heads/fix/help-v2")
 
+    def test_push_preserves_unicode_whitespace_in_local_ref(self):
+        local = "legacy\u00a0branch"
+        self.git("branch", local)
+        self.git("push", "origin", f"refs/heads/{local}:refs/heads/feat/legacy-branch")
+
     def test_allows_fast_forward_and_cleanup_but_rejects_rewrite(self):
         self.git("push", "origin", "feat/help")
         self.git("commit", "--allow-empty", "-m", "feat: add help")
