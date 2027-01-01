@@ -175,6 +175,114 @@ class HookTests(unittest.TestCase):
         result = self.git("push", "origin", "refs/tags/unsafe", reject=True)
         self.assertIn("Possible credential in tag annotation", result.stderr)
 
+    def test_empty_workspace_passes_ci_but_cannot_be_released(self):
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+        (self.repo / "Cargo.toml").write_text(
+            '[workspace]\nmembers = []\nresolver = "3"\n'
+            '[workspace.package]\nversion = "0.1.0"\nedition = "2024"\n'
+        )
+        self.git("commit", "-am", "build: start with an empty workspace")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        self.ci({"pull_request": {
+            "head": {"sha": head, "ref": "build/workspace", "repo": {"id": 1}},
+            "base": {"sha": base, "repo": {"id": 1}},
+            "title": "build: start with an empty workspace",
+        }})
+        self.ci({"ref": "refs/heads/main", "before": base, "after": head})
+        self.git("update-ref", "refs/remotes/origin/main", head)
+        self.git("tag", "-a", "v0.1.0", "-m", "Release")
+        ref = "refs/tags/v0.1.0"
+        event = {"ref": ref, "before": "0" * len(head), "after": head, "deleted": False}
+        for result in (self.git("push", "origin", ref, reject=True),
+                       self.ci(event, reject=True)):
+            self.assertIn("Cannot release an empty workspace", result.stderr)
+
+    def test_missing_member_is_not_an_empty_workspace(self):
+        (self.repo / "Cargo.toml").write_text(
+            '[workspace]\nmembers = ["missing"]\nresolver = "3"\n'
+        )
+        self.git("commit", "-am", "test: reference a missing member")
+        result = self.ci({"ref": "refs/heads/main", "before": "HEAD~1",
+                          "after": "HEAD"}, reject=True)
+        self.assertIn("Cannot resolve Cargo.toml", result.stderr)
+
+    def commit_workspace(self, *, app=None, core=None):
+        (self.repo / "Cargo.toml").write_text(
+            '[workspace]\nmembers = ["apps/demo", "crates/model"]\n'
+            'default-members = ["apps/demo"]\nresolver = "3"\n'
+            '[workspace.package]\nversion = "0.1.0"\nedition = "2024"\n'
+            '[workspace.dependencies]\nmodel = { path = "crates/model" }\n'
+        )
+        for directory, version in (("apps/demo", app), ("crates/model", core)):
+            member = self.repo / directory
+            member.mkdir(parents=True)
+            field = 'version.workspace = true' if version is None else f'version = "{version}"'
+            manifest = f'[package]\nname = "{member.name}"\n{field}\nedition.workspace = true\n'
+            if directory == "apps/demo":
+                manifest += '[dependencies]\nmodel.workspace = true\n'
+            (member / "Cargo.toml").write_text(manifest)
+        self.git("add", "Cargo.toml", "apps", "crates")
+        self.git("commit", "-m", "build: create workspace")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def test_workspace_release_reads_only_the_tagged_manifests(self):
+        self.commit_workspace()
+        self.git("tag", "-a", "v0.1.0", "-m", "Release")
+        oid = self.git("rev-parse", "v0.1.0").stdout.strip()
+        (self.repo / "Cargo.toml").write_text("uncommitted edits")
+        (self.repo / "crates/model/Cargo.toml").write_text("uncommitted edits")
+        self.git("push", "origin", "refs/tags/v0.1.0")
+        self.ci({"ref": "refs/tags/v0.1.0", "before": "0" * len(oid),
+                 "after": oid, "deleted": False})
+
+    def test_rejects_version_drift_in_non_default_member(self):
+        self.commit_workspace(core="0.2.0")
+        self.git("tag", "-a", "v0.1.0", "-m", "Release")
+        oid = self.git("rev-parse", "v0.1.0").stdout.strip()
+        event = {"ref": "refs/tags/v0.1.0", "before": "0" * len(oid),
+                 "after": oid, "deleted": False}
+        for result in (self.git("push", "origin", event["ref"], reject=True),
+                       self.ci(event, reject=True)):
+            self.assertIn("workspace Cargo.toml version", result.stderr)
+
+    def test_pr_checks_globbed_members_in_merge_snapshot(self):
+        self.commit_workspace()
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+        manifest = self.repo / "Cargo.toml"
+        manifest.write_text(manifest.read_text().replace("crates/model", "crates/*", 1))
+        extra = self.repo / "crates/extra.member"
+        extra.mkdir()
+        (extra / "Cargo.toml").write_text('[package]\nname = "extra"\nversion = "0.2.0"\n')
+        self.git("add", "Cargo.toml", "crates")
+        self.git("commit", "-m", "build: add a member")
+        result = self.ci({"pull_request": {
+            "head": {"sha": base, "ref": "feat/help", "repo": {"id": 1}},
+            "base": {"sha": base, "repo": {"id": 1}},
+            "title": "build: add a member",
+        }}, reject=True)
+        self.assertIn("workspace Cargo.toml version", result.stderr)
+
+    def test_malformed_member_is_rejected_without_printing_its_contents(self):
+        self.commit_workspace()
+        (self.repo / "crates/model/Cargo.toml").write_text("invalid-private-value")
+        self.git("commit", "-am", "test: break member manifest")
+        result = self.ci({"ref": "refs/heads/main", "before": "HEAD~1",
+                          "after": "HEAD"}, reject=True)
+        self.assertIn("Cannot resolve Cargo.toml", result.stderr)
+        self.assertNotIn("invalid-private-value", result.stderr)
+
+    def test_main_checks_root_version_even_when_members_agree(self):
+        self.commit_workspace(app="0.2.0", core="0.2.0")
+        result = self.ci({"ref": "refs/heads/main", "before": "HEAD~1",
+                          "after": "HEAD"}, reject=True)
+        self.assertIn("workspace Cargo.toml version", result.stderr)
+
+    def test_workspace_release_rejects_wrong_tag(self):
+        self.commit_workspace()
+        self.git("tag", "-a", "v0.2.0", "-m", "Release")
+        result = self.git("push", "origin", "refs/tags/v0.2.0", reject=True)
+        self.assertIn("tagged Cargo.toml version", result.stderr)
+
     def test_release_uses_tagged_manifest_and_protects_published_tag(self):
         ref = "refs/tags/v0.1.0"
         self.git("tag", "-a", "v0.1.0", "-m", "Release v0.1.0", "origin/main")
