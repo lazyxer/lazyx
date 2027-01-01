@@ -31,21 +31,82 @@ The hooks check the index, commit subjects and outgoing history. The built-in
 content check covers a few common token patterns and private key headers.
 Review the actual content too, including examples and screenshots.
 
+## Plan one reviewable change
+
+We use [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow).
+`main` is the only long-lived branch. Every change, including a maintainer's
+fix, goes through a pull request (PR) to `main`. Keep it small enough to
+review and revert on its own. Split multi-day work into working increments.
+For a breaking change or a cross-cutting refactor, agree on the design and
+migration before coding. Small fixes can go straight to a PR. Follow
+[SECURITY.md](SECURITY.md) for suspected vulnerabilities.
+
+Start a fresh branch from the current upstream `main`. Use a
+[commit type](#commit-subjects-and-pr-titles) followed by `/` and lowercase
+letters or digits in words separated by single hyphens. These examples
+assume `origin` points to this project. Check the remote first, especially
+in a fork or a clone with multiple remotes.
+
+```sh
+git fetch origin
+git worktree add --no-track -b fix/parse-input ../lazyx-parse-input origin/main
+cd ../lazyx-parse-input
+```
+
+Give each concurrent task one owner, branch and worktree. Agree on the files
+and interfaces each person or agent will change. Serialize edits to shared
+files such as `Cargo.lock`. Worktrees have separate indexes but share refs
+and hooks. Coordinate hook updates across tasks.
+
+If B needs A, land the smallest useful part of A first. Start B from the
+updated `main`. A squash creates a new commit, so basing B on A's topic
+branch can bring A's changes back into B's PR diff. If B is already in
+progress, bring the updated `main` into B and review the three-dot diff.
+
 ## Submit a change
 
-1. Start a short-lived `<type>/<short-description>` branch from the latest
-   `main`, such as `fix/parse-input`. Use separate worktrees for parallel tasks.
-2. Keep each commit focused. Add tests for behavior changes and update any
+1. Keep each commit focused. Add tests for behavior changes and update any
    affected documentation. Keep `Cargo.lock` in version control.
-3. Run the checks below. Open a pull request against `main` with the reason
-   for the change and the verification results.
-4. Keep the branch current with `main`, wait for `policy` and `rust` to pass,
-   and resolve review comments. The maintainer uses **Squash and merge** with
-   the PR title as the commit subject. While the project has one maintainer,
-   reviewer approval is optional.
+2. Run the [checks](#checks). Review `git log -p origin/main..HEAD` and
+   `git diff origin/main...HEAD` before pushing the topic branch. Review
+   binary changes and conflict resolutions separately.
+3. Open a PR to `main` explaining why the change is needed and how it was
+   tested. Use a draft for early feedback or an unresolved dependency.
+4. [Sync with the latest main](#sync-before-merging), resolve review threads
+   and wait for `policy` and `rust` to pass on the current PR. The maintainer
+   reviews the final diff and uses **Squash and merge** with the PR title
+   as the subject. A second person's approval is optional while there is
+   only one maintainer.
+5. Verify both checks on the resulting `main` commit. Retire the topic
+   branch after merge. Check the worktree for uncommitted and ignored files
+   before removing it. Start follow-up work from a fresh `main`.
 
-All changes to `main` go through a pull request, including the maintainer's.
-To undo a merged change, open a new PR that reverts the squash commit.
+### Sync before merging
+
+When several PRs are ready, choose the merge order and update the next PR
+in line. Even changes in separate files can break a shared interface. If
+`main` advances again, repeat the check. On a clean topic branch, run
+`git fetch origin` and `git merge-base --is-ancestor origin/main HEAD`.
+Exit status 0 means the branch includes that version of `main`.
+
+For unpublished work you can rebase onto `origin/main`. Preserve published
+history, including on topic branches. If a published branch is behind,
+merge `origin/main` **into the topic branch** with
+`git merge --no-commit origin/main`. Resolve conflicts, stage the resolutions
+and review `git diff --cached`. If a merge is pending, commit it with a
+subject such as `chore: sync main before review`. Rerun checks and review
+the outgoing changes before pushing. Never force-push a shared branch.
+Only the final squash commit lands on `main`.
+
+### Recover from a regression
+
+If `main` fails, pause unrelated merges and releases. Fix a small, understood
+failure promptly or revert the squash commit in a new PR. From a clean
+`revert/<short-description>` branch based on the latest `main`, run
+`git revert --no-commit <squash-sha>`, inspect `git diff --cached` and
+commit with a subject such as `revert: restore the previous input format`.
+Record the affected PR and any data recovery steps. Run the same checks
+and verify the recovery on `main`. Preserve published history.
 
 ## Commit subjects and PR titles
 
@@ -61,6 +122,16 @@ docs: explain the local setup
 
 Allowed types are `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `build`,
 `ci`, `chore`, and `revert`.
+
+The commit hook checks the subject format and length. CI checks the PR
+title and the resulting subjects on `main`, excluding GitHub's trailing
+` (#123)` on the latter. Reviewers check language and meaning. The push
+hook checks destination branch names and blocks non-fast-forward updates
+on every remote. CI checks branch names only for same-repository PRs.
+It checks titles and incoming history for both same-repository and fork PRs.
+
+See the [maintainer guide](docs/maintaining.md) for repository rules,
+merge decisions and releases.
 
 ## Checks
 

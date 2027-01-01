@@ -1,0 +1,22 @@
+name: Release tag
+
+on:
+  push:
+    tags: ['v**']
+
+permissions:
+  contents: read
+
+jobs:
+  release-tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Use main's policy and inspect the tag as data.
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release tag, ancestry and package version
+        run: python3 -I scripts/policy.py ci
