@@ -14,12 +14,17 @@ jobs:
   policy:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      members: ${{ steps.workspace.outputs.members }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check title and incoming history
+      - run: rustup toolchain install --no-self-update
+      - run: rustc -Vv
+      - run: cargo -V
+      - name: Check title, incoming history and package versions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -32,15 +37,76 @@ jobs:
           fi
       - name: Test repository checks
         run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Inspect Cargo workspace
+        id: workspace
+        shell: bash
+        run: |
+          members=$(cargo metadata --locked --no-deps --format-version 1 |
+            python3 -c 'import json, sys; print(len(json.load(sys.stdin)["workspace_members"]))')
+          if [[ "$members" == 0 ]]; then
+            # Metadata without dependencies does not validate the lockfile.
+            git ls-files --error-unmatch Cargo.lock
+            cargo generate-lockfile --offline
+            git diff --exit-code -- Cargo.lock
+          fi
+          echo "members=$members" >> "$GITHUB_OUTPUT"
 
-  rust:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  platforms:
+    name: Rust on ${{ matrix.os }}
+    needs: policy
+    if: needs.policy.outputs.members != '0'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup component add rustfmt clippy
+      - run: rustup toolchain install --no-self-update
+      - run: rustc -Vv
+      - run: cargo -V
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        if: runner.os == 'Linux'
+      - run: cargo clippy --config "build.warnings='deny'" --locked --workspace --all-targets
       - run: cargo test --locked --workspace
+      - run: cargo build --locked --workspace --release
+      - name: Check Android (ARM64)
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add aarch64-linux-android
+          cargo clippy --config "build.warnings='deny'" --locked --workspace --all-targets \
+            --target aarch64-linux-android
+      - name: Check iOS (ARM64 device and simulator)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo clippy --config "build.warnings='deny'" --locked --workspace --all-targets \
+            --target aarch64-apple-ios --target aarch64-apple-ios-sim
+
+  # Keep the required check name stable even when the matrix changes.
+  rust:
+    needs: [policy, platforms]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require platform checks for every nonempty workspace
+        env:
+          POLICY: ${{ needs.policy.result }}
+          MEMBERS: ${{ needs.policy.outputs.members }}
+          RESULT: ${{ needs.platforms.result }}
+        run: |
+          if [[ "$POLICY" != success ]]; then
+            exit 1
+          elif [[ "$MEMBERS" == 0 ]]; then
+            echo "No workspace members to build."
+            test "$RESULT" = skipped
+          elif [[ "$MEMBERS" =~ ^[1-9][0-9]*$ ]]; then
+            test "$RESULT" = success
+          else
+            echo "Missing or invalid workspace member count."
+            exit 1
+          fi

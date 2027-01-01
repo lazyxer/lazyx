@@ -2,14 +2,19 @@
 
 ## Set up your clone
 
-Use stable Rust with `rustfmt` and `clippy`, plus Python 3.9 or newer. Run
-the following commands from the repository root to install the Rust components
-and enable Git hooks for this clone.
+Use [rustup](https://rustup.rs/) and Python 3.9 or newer. Run these
+commands from the repository root to install the pinned Rust toolchain
+with rustfmt and Clippy and enable Git hooks for this clone.
 
 ```sh
-rustup component add rustfmt clippy
+rustup toolchain install --no-self-update
 python3 scripts/install_hooks.py
 ```
+
+Rerun the rustup command when [rust-toolchain.toml](rust-toolchain.toml)
+changes. Check `rustup show active-toolchain` if your version differs from
+CI. A local directory override or `RUSTUP_TOOLCHAIN` can take precedence.
+See the [Rust project conventions](docs/rust.md) for upgrades and layout.
 
 Review the scripts before installing. The installer copies them into the
 clone's Git hooks directory. Run it again after reviewing a policy update.
@@ -139,7 +144,46 @@ Run these from the repository root.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
+cargo metadata --locked --no-deps --format-version 1
 ```
+
+If `workspace_members` is empty, verify the empty lockfile with
+`cargo generate-lockfile --offline` and `git diff --exit-code -- Cargo.lock`.
+There are no Rust targets to build or test. Once the workspace has a
+member, run the following checks as well.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --config "build.warnings='deny'" --locked --workspace --all-targets
+cargo test --locked --workspace
+cargo build --locked --workspace --release
+```
+
+### Platform checks
+
+CI skips the platform matrix only for a verified empty workspace.
+With members, the required `rust` check collects the Linux, macOS and
+Windows results. CI checks formatting once on Linux. To reproduce the
+Android check on Linux, run
+
+```sh
+rustup target add aarch64-linux-android
+cargo clippy --config "build.warnings='deny'" --locked --workspace --all-targets \
+  --target aarch64-linux-android
+```
+
+For iOS use macOS with Xcode and the device and simulator SDKs.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+cargo clippy --config "build.warnings='deny'" --locked --workspace --all-targets \
+  --target aarch64-apple-ios --target aarch64-apple-ios-sim
+```
+
+When adding a platform-specific member, scope the relevant checks to its
+supported targets in the same change. Mobile checks skip final linking
+and execution. Verify native builds and runtime behavior on the relevant
+platforms before claiming support.
+Release builds use [path trimming](https://doc.rust-lang.org/cargo/reference/profiles.html#trim-paths).
+Inspect distribution files for local paths and keep path maps and debug
+symbols private.

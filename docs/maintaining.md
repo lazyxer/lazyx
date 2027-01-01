@@ -45,7 +45,8 @@ gh api 'repos/{owner}/{repo}/rulesets?targets=tag'
 
 ## Release a stable version
 
-Release on demand from a verified commit on `main`. Reserve tags beginning
+An empty workspace cannot be released. Once there is a package, release
+on demand from a verified commit on `main`. Reserve tags beginning
 with `v` for annotated `vX.Y.Z` releases, such as `v0.1.0`. Use
 [SemVer](https://semver.org/) and document breaking changes and migrations
 even during initial development. Maintain one release line until supporting
@@ -55,22 +56,28 @@ an older version independently becomes necessary.
    crates.io, confirm the package name is available for the first release,
    set the description and license or license file, and review the
    [Cargo publishing guide](https://doc.rust-lang.org/cargo/reference/publishing.html).
-   Prepare the version in `Cargo.toml`, refresh `Cargo.lock` and record the
-   changes, compatibility notes and verification in a normal PR.
+   Set `[workspace.package].version` in the root `Cargo.toml`. Run
+   `cargo check --workspace` to refresh the root `Cargo.lock` and review
+   the diff. All members must inherit that version. Record the changes,
+   compatibility notes and verification in a normal PR.
 2. After squash, fetch `origin` and record the exact commit whose two
    `main` checks passed. Verify it includes the release tag workflow. In a
-   clean checkout of that SHA, run the project checks. For binaries,
-   run `cargo build --release --locked` and smoke-test
-   each intended target. For a crate, inspect `cargo package --list --locked`
-   and run `cargo publish --dry-run --locked` before tagging.
+   clean checkout of that SHA, [install the pinned toolchain](../CONTRIBUTING.md#set-up-your-clone)
+   and run the project checks. For binaries, run
+   `cargo build --release --locked -p <package>` and smoke-test the
+   executable on each intended target. For a crate, inspect
+   `cargo package --list --locked -p <package>` and run
+   `cargo publish --dry-run --locked -p <package>` before tagging.
 3. With the maintainer's approval, create the annotated tag at the recorded
    SHA. Review `git show <tag>` and the outgoing history. Push just that tag
    to the named upstream remote. For example, for version 0.1.0 use
    `git tag -a v0.1.0 <verified-sha> -m "Release v0.1.0"` and
    `git push origin refs/tags/v0.1.0`.
 4. Wait for the read-only `release-tag` job. It checks the annotation,
-   reachability from `main` and version in the tagged manifest. The local
-   hook checks before a push using the remote-tracking branch. CI runs
+   reachability from `main` and the tagged root and member versions.
+   CI uses the toolchain pinned on `main` to inspect the tagged manifests
+   as data, including members outside the default build. The local hook
+   checks against the remote-tracking branch before the push. CI runs
    after the push. Neither step publishes a binary or crate.
 5. With explicit release approval, attach the tested binaries and checksums
    to a GitHub release for that tag or publish the inspected crate from the

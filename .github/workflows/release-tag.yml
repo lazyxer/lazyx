@@ -18,5 +18,8 @@ jobs:
           ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify release tag, ancestry and package version
+      - run: rustup toolchain install --no-self-update
+      - run: rustc -Vv
+      - run: cargo -V
+      - name: Verify release tag, ancestry and all workspace versions
         run: python3 -I scripts/policy.py ci

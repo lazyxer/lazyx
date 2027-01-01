@@ -1,20 +1,24 @@
 # lazyx
 
-lazyx is an early-stage Rust project. The current binary prints `Hello, world!`
-to verify the build. There is no released version yet.
+lazyx is a virtual Cargo workspace with no crates yet. Add a package when
+there is a feature to implement. There is no executable or release yet.
 
-## Run locally
+## Inspect the workspace
 
-Use a stable Rust toolchain with support for the 2024 edition.
+Use [rustup](https://rustup.rs/) to install the stable release pinned in
+[rust-toolchain.toml](rust-toolchain.toml). The project uses Rust 2024.
 
 ```sh
-cargo run --locked
+rustup toolchain install --no-self-update
+cargo metadata --locked --no-deps --format-version 1
 ```
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and the pull request
-workflow. Report vulnerabilities privately using [SECURITY.md](SECURITY.md).
+See [Rust project conventions](docs/rust.md) for versioning and source
+layout. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and the
+pull request workflow. Report vulnerabilities privately using
+[SECURITY.md](SECURITY.md).
 
 ## License
 

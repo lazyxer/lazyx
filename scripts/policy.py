@@ -101,19 +101,54 @@ def check_history(head, base=None, *, main=False):
 
 
 def package_version(commit):
-    # Parse the tagged manifest with Cargo, even on Python versions without tomllib.
-    # An empty target suffices for metadata in this single-package repository.
+    # Use Cargo's version inheritance on Python 3.9+. Only materialize manifest
+    # blobs from this commit, never a tag's config, toolchain or source files.
     with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
-        (root / "Cargo.toml").write_bytes(git("cat-file", "blob", f"{commit}:Cargo.toml"))
-        (root / "src").mkdir()
-        (root / "src/main.rs").touch()
-        metadata = subprocess.check_output(
-            ["cargo", "metadata", "--format-version", "1", "--no-deps", "--frozen"],
-            cwd=root,
+        root = Path(directory).resolve()
+        manifests = set()
+        tree = git("ls-tree", "--full-tree", "-rz", commit)
+        for entry in tree.split(b"\0"):
+            header, _, path = entry.partition(b"\t")
+            if path.rsplit(b"/", 1)[-1] != b"Cargo.toml":
+                continue
+            mode, _, oid = header.split()
+            if mode not in (b"100644", b"100755"):
+                sys.exit("Release manifests must be regular files.")
+            manifest = (root / os.fsdecode(path)).resolve()
+            if not manifest.is_relative_to(root):
+                sys.exit("Manifest path outside the workspace.")
+            src = manifest.parent / "src"
+            src.mkdir(parents=True)
+            (src / "lib.rs").touch()
+            manifest.write_bytes(git("cat-file", "blob", oid.decode()))
+            manifests.add(manifest)
+
+        workspace = root / "Cargo.toml"
+        if workspace not in manifests:
+            sys.exit("Missing root Cargo.toml.")
+        if len(manifests) > 1:
+            # Metadata omits workspace.package.version. Inherit it in a temporary
+            # root package so even unanimous member overrides cannot mask drift.
+            with workspace.open("a", encoding="utf-8") as file:
+                file.write('\n[package]\nname = "version-check"\nversion.workspace = true\n')
+
+        # Keep rustup in the checkout so it selects the repository's toolchain.
+        result = subprocess.run(
+            ["cargo", "metadata", "--manifest-path", workspace,
+             "--format-version", "1", "--no-deps", "--frozen"],
+            capture_output=True,
         )
-        package, = json.loads(metadata)["packages"]
-        return package["version"]
+        if result.returncode:
+            sys.exit("Cannot resolve Cargo.toml manifests for this commit.")
+        packages = json.loads(result.stdout)["packages"]
+        if not packages and manifests == {workspace}:
+            return None
+        if {Path(p["manifest_path"]).resolve() for p in packages} != manifests:
+            sys.exit("Cargo workspace members do not match the committed manifests.")
+        versions = {p["version"] for p in packages}
+        if len(versions) != 1:
+            sys.exit("Every member must match the workspace Cargo.toml version.")
+        return versions.pop()
 
 
 def check_release(ref, oid, remote):
@@ -128,7 +163,10 @@ def check_release(ref, oid, remote):
     commit = headers[0].split()[1].decode()
     if not is_ancestor(commit, f"refs/remotes/{remote}/main"):
         sys.exit("Fetch the named remote and tag a commit on its main branch.")
-    if name != "v" + package_version(commit):
+    version = package_version(commit)
+    if version is None:
+        sys.exit("Cannot release an empty workspace.")
+    if name != "v" + version:
         sys.exit("Release tag does not match the tagged Cargo.toml version.")
     return commit
 
@@ -171,8 +209,10 @@ def check_ci():
         check_history(pr["head"]["sha"], pr["base"]["sha"])
         # Include GitHub's prospective merge result.
         check_snapshot("HEAD")
+        package_version("HEAD")
     elif event["ref"] == "refs/heads/main":
         check_history(event["after"], event["before"], main=True)
+        package_version(event["after"])
     elif event["ref"].startswith("refs/tags/v"):
         require_new_tag(event["before"], event["deleted"])
         oid = git("rev-parse", "--verify", event["ref"]).strip().decode()
